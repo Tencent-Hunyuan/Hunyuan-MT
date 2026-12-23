@@ -1,5 +1,8 @@
+: "${MODEL_PATH:?Set MODEL_PATH to the model served by vLLM}"
+model_json=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$MODEL_PATH") || exit 1
+
 curl http://localhost:8021/v1/chat/completions -H 'Content-Type: application/json' -d '{
-"model": "${MODEL_PATH}",
+"model": '"$model_json"',
 "messages": [
     {
         "role": "system",
