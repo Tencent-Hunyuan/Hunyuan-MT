@@ -17,6 +17,8 @@ def main(args):
         extra_body={"top_k": 20, "repetition_penalty": 1.05, "stop_token_ids": [127960]}
     )
     for chunk in stream:
+        if not chunk.choices:  # The final chunk may only contain usage statistics.
+            continue
         if content := chunk.choices[0].delta.content:
             print(content, end="", flush=True)
 
