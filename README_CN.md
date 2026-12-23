@@ -543,15 +543,17 @@ for output in outputs:
 
 #### 方式2：服务化推理
 
-下面我们展示使用`vLLM`服务化的方式部署模型并请求
+以下 vLLM 示例和 `inference/run_server*.sh` 脚本仅监听 `127.0.0.1`。CORS 允许列表默认为空（`--allowed-origins '[]'`），浏览器无法跨域读取响应。本机的 `curl` 和 SDK 调用不依赖 CORS。
+如需允许受信任的网页跨域访问，请明确列出其来源，例如 `--allowed-origins '["http://127.0.0.1:3000"]'`。如需远程访问，请使用带身份验证的反向代理。CORS 不能替代身份验证。
 
 我们启动服务，运行 :
 ```shell
 python3 -m vllm.entrypoints.openai.api_server \
-    --host 0.0.0.0 \
+    --host 127.0.0.1 \
     --port 8000 \
+    --allowed-origins '[]' \
     --trust-remote-code \
-    --model ${MODEL_PATH} \
+    --model "$MODEL_PATH" \
     --tensor-parallel-size 1 \
     --dtype bfloat16 \
     --quantization experts_int8 \
@@ -561,7 +563,7 @@ python3 -m vllm.entrypoints.openai.api_server \
 
 运行成功后, 运行请求脚本：
 ```shell
-curl http://0.0.0.0:8000/v1/chat/completions -H 'Content-Type: application/json' -d '{
+curl http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' -d '{
 "model": "hunyuan",
 "messages": [
     {
@@ -593,10 +595,11 @@ curl http://0.0.0.0:8000/v1/chat/completions -H 'Content-Type: application/json'
 我们启动Int8服务，运行：
 ```shell
 python3 -m vllm.entrypoints.openai.api_server \
-    --host 0.0.0.0 \
+    --host 127.0.0.1 \
     --port 8000 \
+    --allowed-origins '[]' \
     --trust-remote-code \
-    --model ${MODEL_PATH} \
+    --model "$MODEL_PATH" \
     --tensor-parallel-size 1 \
     --dtype bfloat16 \
     --served-model-name hunyuan \
@@ -613,10 +616,11 @@ export MODEL_PATH=PATH_TO_INT4_MODEL
 接着我们启动Int4服务，运行：
 ```shell
 python3 -m vllm.entrypoints.openai.api_server \
-    --host 0.0.0.0 \
+    --host 127.0.0.1 \
     --port 8000 \
+    --allowed-origins '[]' \
     --trust-remote-code \
-    --model ${MODEL_PATH} \
+    --model "$MODEL_PATH" \
     --tensor-parallel-size 1 \
     --dtype bfloat16 \
     --served-model-name hunyuan \
@@ -631,10 +635,11 @@ python3 -m vllm.entrypoints.openai.api_server \
 我们启动FP8服务，运行：
 ```shell
 python3 -m vllm.entrypoints.openai.api_server \
-    --host 0.0.0.0 \
+    --host 127.0.0.1 \
     --port 8000 \
+    --allowed-origins '[]' \
     --trust-remote-code \
-    --model ${MODEL_PATH} \
+    --model "$MODEL_PATH" \
     --tensor-parallel-size 1 \
     --dtype bfloat16 \
     --served-model-name hunyuan \

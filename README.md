@@ -384,14 +384,18 @@ export MODEL_PATH=tencent/Hunyuan-7B-MT
 export MODEL_PATH=/root/.cache/modelscope/hub/models/Tencent-Hunyuan/Hunyuan-7B-MT/
 ```
 
+The vLLM examples below and `inference/run_server*.sh` listen only on `127.0.0.1`. The empty CORS allowlist (`--allowed-origins '[]'`) allows no cross-origin browser reads. Local `curl` and SDK clients do not need CORS.
+If a trusted web app needs cross-origin access, list its exact origin, for example `--allowed-origins '["http://127.0.0.1:3000"]'`. For remote access, use an authenticated reverse proxy. CORS is not authentication.
+
 - Start the API server:
 
 ```shell
 python3 -m vllm.entrypoints.openai.api_server \
-    --host 0.0.0.0 \
+    --host 127.0.0.1 \
     --port 8000 \
+    --allowed-origins '[]' \
     --trust-remote-code \
-    --model ${MODEL_PATH} \
+    --model "$MODEL_PATH" \
     --tensor-parallel-size 1 \
     --dtype bfloat16 \
     --quantization experts_int8 \
@@ -400,7 +404,7 @@ python3 -m vllm.entrypoints.openai.api_server \
 ```
 - After running service script successfully, run the request script
 ```shell
-curl http://0.0.0.0:8000/v1/chat/completions -H 'Content-Type: application/json' -d '{
+curl http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' -d '{
 "model": "hunyuan",
 "messages": [
     {
@@ -431,10 +435,11 @@ Deploying the Int8-weight-only version of the HunYuan-7B model only requires set
 Next we start the Int8 service. Run:
 ```shell
 python3 -m vllm.entrypoints.openai.api_server \
-    --host 0.0.0.0 \
+    --host 127.0.0.1 \
     --port 8000 \
+    --allowed-origins '[]' \
     --trust-remote-code \
-    --model ${MODEL_PATH} \
+    --model "$MODEL_PATH" \
     --tensor-parallel-size 1 \
     --dtype bfloat16 \
     --served-model-name hunyuan \
@@ -451,10 +456,11 @@ export MODEL_PATH=PATH_TO_INT4_MODEL
 Next we start the Int4 service. Run
 ```shell
 python3 -m vllm.entrypoints.openai.api_server \
-    --host 0.0.0.0 \
+    --host 127.0.0.1 \
     --port 8000 \
+    --allowed-origins '[]' \
     --trust-remote-code \
-    --model ${MODEL_PATH} \
+    --model "$MODEL_PATH" \
     --tensor-parallel-size 1 \
     --dtype bfloat16 \
     --served-model-name hunyuan \
@@ -469,10 +475,11 @@ Deploying the W8A8C8 version of the HunYuan-7B model only requires setting the e
 Next we start the FP8 service. Run
 ```shell
 python3 -m vllm.entrypoints.openai.api_server \
-    --host 0.0.0.0 \
+    --host 127.0.0.1 \
     --port 8000 \
+    --allowed-origins '[]' \
     --trust-remote-code \
-    --model ${MODEL_PATH} \
+    --model "$MODEL_PATH" \
     --tensor-parallel-size 1 \
     --dtype bfloat16 \
     --served-model-name hunyuan \
