@@ -40,7 +40,6 @@ import torch
 import shutil
 import logging
 from dataclasses import dataclass, field
-import deepspeed
 from typing import Optional, Dict
 
 import transformers

@@ -23,6 +23,13 @@ tokenizer = AutoTokenizer.from_pretrained("your_tokenizer_path", trust_remote_co
 train_ids = tokenizer.apply_chat_template(messages)
 ```
 
+使用 `--train_data_file` 指定 JSONL 文件，每行是一个 JSON 对象，`messages` 字段保存一段对话。上面的列表对应一段对话。下面的文件包含两条训练样本。
+
+```jsonl
+{"messages":[{"role":"user","content":"Translate into Chinese: Hello."},{"role":"assistant","content":"你好。"}]}
+{"messages":[{"role":"user","content":"Translate into English: 谢谢。"},{"role":"assistant","content":"Thank you."}]}
+```
+
 ### 启动方式
 
 参考：[HuggingFace Transformers Trainer](https://huggingface.co/docs/transformers/v4.19.2/en/main_classes/trainer)

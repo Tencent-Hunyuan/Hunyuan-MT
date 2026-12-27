@@ -23,6 +23,13 @@ tokenizer = AutoTokenizer.from_pretrained("your_tokenizer_path", trust_remote_co
 train_ids = tokenizer.apply_chat_template(messages)
 ```
 
+For `--train_data_file`, save one JSON object per line. Each object wraps one conversation in a `messages` field. The example above shows the list for a single conversation.
+
+```jsonl
+{"messages":[{"role":"user","content":"Translate into Chinese: Hello."},{"role":"assistant","content":"你好。"}]}
+{"messages":[{"role":"user","content":"Translate into English: 谢谢。"},{"role":"assistant","content":"Thank you."}]}
+```
+
 ### Launch Methods
 
 Reference: [HuggingFace Transformers Trainer](https://huggingface.co/docs/transformers/v4.19.2/en/main_classes/trainer)
