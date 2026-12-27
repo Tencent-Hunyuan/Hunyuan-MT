@@ -138,11 +138,21 @@ class TrainingArguments(transformers.TrainingArguments):
         default=False, 
         metadata={"help": "Make MoE parameters zero-3 leaf module."}
     )
-    min_lr: float = field(
-        default=0.01, 
-        metadata={"help": "The final learning rate at the end of the decay will be learning_rate * min_lr"}
-    ),
+    min_lr: Optional[float] = field(
+        default=None,
+        metadata={"help": "Absolute minimum learning rate for cosine schedules with a floor."}
+    )
     average_tokens_across_devices : bool = field(default=False)
+
+    def __post_init__(self):
+        super().__post_init__()
+        # HfArgumentParser can reuse its default dict across parses.
+        self.lr_scheduler_kwargs = dict(self.lr_scheduler_kwargs)
+        if self.min_lr is not None:
+            self.lr_scheduler_kwargs["min_lr"] = self.min_lr
+        elif self.lr_scheduler_type in ("cosine_with_min_lr", "cosine_warmup_with_min_lr"):
+            if "min_lr_rate" not in self.lr_scheduler_kwargs:
+                self.lr_scheduler_kwargs.setdefault("min_lr", 0.0)
 
 
 IGNORE_INDEX = -100
@@ -308,10 +318,6 @@ def train():
     # Tell Trainer not to attempt DataParallel
     model.is_parallelizable = True
     model.model_parallel = True
-
-    training_args.lr_scheduler_kwargs = {
-        'min_lr': training_args.min_lr,
-    }
 
     trainer = Trainer(
         model=model, 
