@@ -202,9 +202,9 @@ class SFTDataset(Dataset):
 
         input_ids = input_ids[:self.max_seq_length]
         labels = labels[:self.max_seq_length]
-        attention_mask = [1 if val != self.tokenizer.encode(self.tokenizer.pad_token)[0] else 0 for val in input_ids]
         model_inputs["input_ids"] = input_ids
-        model_inputs["attention_mask"] = torch.tensor(attention_mask, dtype=torch.bool)
+        # The chat template returns an unpadded sequence. EOS may share the padding ID.
+        model_inputs["attention_mask"] = torch.ones_like(input_ids, dtype=torch.bool)
         model_inputs["labels"] = labels
 
         return model_inputs
@@ -226,12 +226,19 @@ class DataCollatorForSupervisedDataset(object):
     def __call__(self, instances):
         input_ids = [instance['input_ids'] for instance in instances]
         labels = [instance['labels'] for instance in instances]
-        input_ids = torch.nn.utils.rnn.pad_sequence(input_ids, batch_first=True, padding_value=self.tokenizer.encode(self.tokenizer.pad_token)[0])
+        masks = [
+            instance['attention_mask'] if 'attention_mask' in instance
+            else torch.ones_like(instance['input_ids'], dtype=torch.bool)
+            for instance in instances
+        ]
+        input_ids = torch.nn.utils.rnn.pad_sequence(
+            input_ids, batch_first=True, padding_value=self.tokenizer.pad_token_id
+        )
         labels = torch.nn.utils.rnn.pad_sequence(labels, batch_first=True, padding_value=IGNORE_INDEX)
         return dict(
             input_ids=input_ids,
             labels=labels,
-            attention_mask=input_ids.ne(self.tokenizer.encode(self.tokenizer.pad_token)[0]),
+            attention_mask=torch.nn.utils.rnn.pad_sequence(masks, batch_first=True, padding_value=False),
         )
 
 
