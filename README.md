@@ -359,136 +359,50 @@ trtllm-serve \
 ```
 
 
-### vllm
+### vLLM
 
-#### Start
-Please use vLLM version v0.10.0 or higher for inference.
+Use a virtual environment with vLLM 0.10.0 or newer and a compatible Transformers release with native Hunyuan support. The launchers use local safetensors weights and do not enable model repository code or runtime LoRA loading.
 
-First, please install transformers. We will merge it into the main branch later.
-```SHELL
-pip install git+https://github.com/huggingface/transformers@4970b23cedaf745f963779b4eae68da281e8c6ca
-```
+#### Prepare a local snapshot
 
-We use tencent/Hunyuan-7B-MT for example
-- Download Model file:
-  - Huggingface:  will download automicly by vllm.
-  - ModelScope: `modelscope download --model Tencent-Hunyuan/Hunyuan-7B-MT`
+Before starting the service, verify a pinned revision of [Hunyuan-MT-7B](https://huggingface.co/tencent/Hunyuan-MT-7B) and its file hashes. Put only approved snapshots under an operator-controlled, absolute `MODEL_ROOT`. Mount it read-only for the unprivileged service account. Each snapshot must contain `config.json`, tokenizer files and `.safetensors` weights as real files, not symlinks.
 
-- model download by huggingface:
-```shell
-export MODEL_PATH=tencent/Hunyuan-7B-MT
-```
-
-- model downloaded by modelscope:
-```shell
-export MODEL_PATH=/root/.cache/modelscope/hub/models/Tencent-Hunyuan/Hunyuan-7B-MT/
-```
-
-The vLLM examples below and `inference/run_server*.sh` listen only on `127.0.0.1`. The empty CORS allowlist (`--allowed-origins '[]'`) allows no cross-origin browser reads. Local `curl` and SDK clients do not need CORS.
-If a trusted web app needs cross-origin access, list its exact origin, for example `--allowed-origins '["http://127.0.0.1:3000"]'`. For remote access, use an authenticated reverse proxy. CORS is not authentication.
-
-- Start the API server:
+Run from the repository root. `MODEL_PATH` selects one immediate subdirectory of `MODEL_ROOT` by name or absolute path, not a Hub ID or a request parameter.
 
 ```shell
-python3 -m vllm.entrypoints.openai.api_server \
-    --host 127.0.0.1 \
-    --port 8000 \
-    --allowed-origins '[]' \
-    --trust-remote-code \
-    --model "$MODEL_PATH" \
-    --tensor-parallel-size 1 \
-    --dtype bfloat16 \
-    --quantization experts_int8 \
-    --served-model-name hunyuan \
-    2>&1 | tee log_server.txt
+export MODEL_ROOT=/srv/hunyuan-models
+export MODEL_PATH=Hunyuan-MT-7B
 ```
-- After running service script successfully, run the request script
+
+#### Start the API server
+
+Set the **same** `VLLM_API_KEY` in the server and client environments using a secret manager. For a local test, generate it once before starting both processes:
+
 ```shell
-curl http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' -d '{
-"model": "hunyuan",
-"messages": [
-    {
-        "role": "system",
-        "content": [{"type": "text", "text": "You are a helpful assistant."}]
-    },
-    {
-        "role": "user",
-        "content": [{"type": "text", "text": "请按面积大小对四大洋进行排序，并给出面积最小的洋是哪一个？直接输出结果。"}]
-    }
-],
-"max_tokens": 2048,
-"temperature":0.7,
-"top_p": 0.6,
-"top_k": 20,
-"repetition_penalty": 1.05,
-"stop_token_ids": [127960]
-}'
+export VLLM_API_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+bash inference/run_server.sh
 ```
-#### Quantitative model deployment
-This section describes the process of deploying a post-quantization model using vLLM.
 
-Default server in BF16.
+The server refuses to start without a token of at least 32 characters (`A-Z`, `a-z`, `0-9`, `_`, `-`). vLLM reads it from the environment rather than a command-line argument. The server listens on `127.0.0.1:8021` with an empty CORS allowlist (`--allowed-origins '[]'`). For remote access, use a TLS gateway with authentication, access controls, rate limits and audit logging. Do not expose the raw vLLM port.
 
-##### Int8 quantitative model deployment
-Deploying the Int8-weight-only version of the HunYuan-7B model only requires setting the environment variables
+#### Send a request
 
-Next we start the Int8 service. Run:
+Use `Authorization: Bearer <token>` and the registered model alias `hunyuan` at `http://127.0.0.1:8021/v1`. Never send a filesystem path. In a client shell with the same key, run either example:
+
 ```shell
-python3 -m vllm.entrypoints.openai.api_server \
-    --host 127.0.0.1 \
-    --port 8000 \
-    --allowed-origins '[]' \
-    --trust-remote-code \
-    --model "$MODEL_PATH" \
-    --tensor-parallel-size 1 \
-    --dtype bfloat16 \
-    --served-model-name hunyuan \
-    --quantization experts_int8 \
-    2>&1 | tee log_server.txt
+sh inference/openapi.sh          # curl
+python3 inference/run_openapi.py # OpenAI Python SDK
 ```
 
+#### Quantized models
 
-##### Int4 quantitative model deployment
-Deploying the Int4-weight-only version of the HunYuan-7B model only requires setting the environment variables , using the GPTQ method
+With the same root and key, select **one** matching local snapshot and launcher instead of the BF16 example:
+
 ```shell
-export MODEL_PATH=PATH_TO_INT4_MODEL
+MODEL_PATH=Hunyuan-MT-7B-int8 bash inference/run_server_int8.sh  # experts_int8
+MODEL_PATH=Hunyuan-MT-7B-int4 bash inference/run_server_int4.sh  # gptq_marlin
+MODEL_PATH=Hunyuan-MT-7B-fp8  bash inference/run_server_fp8.sh   # FP8 KV cache
 ```
-Next we start the Int4 service. Run
-```shell
-python3 -m vllm.entrypoints.openai.api_server \
-    --host 127.0.0.1 \
-    --port 8000 \
-    --allowed-origins '[]' \
-    --trust-remote-code \
-    --model "$MODEL_PATH" \
-    --tensor-parallel-size 1 \
-    --dtype bfloat16 \
-    --served-model-name hunyuan \
-    --quantization gptq_marlin \
-    2>&1 | tee log_server.txt
-```
-
-##### FP8 quantitative model deployment
-Deploying the W8A8C8 version of the HunYuan-7B model only requires setting the environment variables
-
-
-Next we start the FP8 service. Run
-```shell
-python3 -m vllm.entrypoints.openai.api_server \
-    --host 127.0.0.1 \
-    --port 8000 \
-    --allowed-origins '[]' \
-    --trust-remote-code \
-    --model "$MODEL_PATH" \
-    --tensor-parallel-size 1 \
-    --dtype bfloat16 \
-    --served-model-name hunyuan \
-    --kv-cache-dtype fp8 \
-    2>&1 | tee log_server.txt
-```
-
-
-
 
 ### SGLang
 

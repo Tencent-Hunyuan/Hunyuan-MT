@@ -473,44 +473,37 @@ curl -X POST "http://localhost:8000/v1/chat/completions" \
 目前 TensorRT-LLM 的 fp8 和 int4 量化模型正在支持中，敬请期待。
 
 
-## 使用vLLM推理
-### 版本要求:
+## 使用 vLLM 推理
 
-请使用vLLM v0.10.0之后的版本进行部署和推理
+请在虚拟环境中安装 vLLM 0.10.0 或更高版本，以及与之兼容、原生支持混元架构的 Transformers。启动脚本只加载本地 safetensors 权重，不启用模型仓库自定义代码或运行时 LoRA 加载。
 
-需要安装指定版本的transformers，我们将在不久后完成对transformers主分支的合入
-```SHELL
-pip install git+https://github.com/huggingface/transformers@4970b23cedaf745f963779b4eae68da281e8c6ca
-```
-### BF16部署
+### 准备本地模型
 
-以tencent/Hunyuan-7B-Instruct为例，已经通过上述的transformers获取了模型地址
+部署前，请固定并核验 [Hunyuan-MT-7B](https://huggingface.co/tencent/Hunyuan-MT-7B) 的版本和文件哈希。由管理员把审核过的模型放在专用目录 `MODEL_ROOT` 下，以只读方式挂载给非特权服务账号。每个模型目录应包含 `config.json`、分词器文件及 `.safetensors` 权重，请使用实际文件，不要使用符号链接。
+
+在仓库根目录执行以下命令。`MODEL_ROOT` 必须是绝对路径。`MODEL_PATH` 只能指定它的直接子目录（目录名或绝对路径），不能使用远程仓库 ID，也不能由 API 请求指定。
+
 ```shell
-export MODEL_PATH=PATH_TO_MODEL
+export MODEL_ROOT=/srv/hunyuan-models
+export MODEL_PATH=Hunyuan-MT-7B
 ```
 
-#### Step1：执行推理
-
-#### 方式1：命令行推理
-
-下面我们展示一个代码片段，采用`vLLM`快速请求chat model：
-
-注: vLLM组件远程代码执行防护。下列代码中vLLM组件的trust-remote-code配置项若被启用，将允许加载并执行来自远程模型仓库的代码，这可能导致恶意代码的执行。除非业务需求明确要求，否则建议该配置项处于禁用状态，以降低潜在的安全威胁。
-
+### 方式一：本地离线推理
 
 ```python
-import os
-from typing import List, Optional
+from typing import List
+from inference.secure_config import model_directory
 from vllm import LLM, SamplingParams
 from vllm.inputs import PromptType
 from transformers import AutoTokenizer
 
-model_path=os.environ.get('MODEL_PATH')
-tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
+model_path = str(model_directory())
+tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True, trust_remote_code=False)
 
 llm = LLM(model=model_path,
         tokenizer=model_path,
-        trust_remote_code=True,
+        trust_remote_code=False,
+        load_format="safetensors",
         dtype='bfloat16',
         tensor_parallel_size=4,
         gpu_memory_utilization=0.9)
@@ -541,110 +534,32 @@ for output in outputs:
     print(f"Prompt: {prompt!r}, Generated text: {generated_text!r}")
 ```
 
-#### 方式2：服务化推理
+### 方式二：启动 API 服务
 
-以下 vLLM 示例和 `inference/run_server*.sh` 脚本仅监听 `127.0.0.1`。CORS 允许列表默认为空（`--allowed-origins '[]'`），浏览器无法跨域读取响应。本机的 `curl` 和 SDK 调用不依赖 CORS。
-如需允许受信任的网页跨域访问，请明确列出其来源，例如 `--allowed-origins '["http://127.0.0.1:3000"]'`。如需远程访问，请使用带身份验证的反向代理。CORS 不能替代身份验证。
+请通过密钥管理服务为服务端和客户端设置**相同的** `VLLM_API_KEY`。本地测试时，可以在启动两个进程前生成一次随机密钥：
 
-我们启动服务，运行 :
 ```shell
-python3 -m vllm.entrypoints.openai.api_server \
-    --host 127.0.0.1 \
-    --port 8000 \
-    --allowed-origins '[]' \
-    --trust-remote-code \
-    --model "$MODEL_PATH" \
-    --tensor-parallel-size 1 \
-    --dtype bfloat16 \
-    --quantization experts_int8 \
-    --served-model-name hunyuan \
-    2>&1 | tee log_server.txt
+export VLLM_API_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+bash inference/run_server.sh
 ```
 
-运行成功后, 运行请求脚本：
+密钥至少 32 个字符，只能包含英文字母、数字、`_` 和 `-`，未配置或格式错误时服务拒绝启动。vLLM 从环境变量读取密钥，不通过命令行传递。服务仅监听 `127.0.0.1:8021`，CORS 允许列表为空（`--allowed-origins '[]'`）。如需远程访问，请通过支持 TLS、鉴权、访问控制、限流和审计的网关接入，不要直接暴露 vLLM 端口。
+
+客户端访问 `http://127.0.0.1:8021/v1` 时需要携带 `Authorization: Bearer <密钥>`，请求中的 `model` 使用已注册的别名 `hunyuan`，不传文件路径。在已设置同一密钥的客户端终端中任选一种方式调用：
+
 ```shell
-curl http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' -d '{
-"model": "hunyuan",
-"messages": [
-    {
-        "role": "system",
-        "content": [{"type": "text", "text": "You are a helpful assistant."}]
-    },
-    {
-        "role": "user",
-        "content": [{"type": "text", "text": "请按面积大小对四大洋进行排序，并给出面积最小的洋是哪一个？直接输出结果。"}]
-    }
-],
-"max_tokens": 2048,
-"temperature":0.7,
-"top_p": 0.6,
-"top_k": 20,
-"repetition_penalty": 1.05,
-"stop_token_ids": [127960]
-}'
+sh inference/openapi.sh          # curl
+python3 inference/run_openapi.py # OpenAI Python SDK
 ```
 
-### 量化模型部署：
+### 量化模型部署
 
-本部分介绍采用vLLM部署量化后模型的流程。
-
-
-#### Int8量化模型部署：
-部署Int8-weight-only版本HunYuan-7B模型
-
-我们启动Int8服务，运行：
-```shell
-python3 -m vllm.entrypoints.openai.api_server \
-    --host 127.0.0.1 \
-    --port 8000 \
-    --allowed-origins '[]' \
-    --trust-remote-code \
-    --model "$MODEL_PATH" \
-    --tensor-parallel-size 1 \
-    --dtype bfloat16 \
-    --served-model-name hunyuan \
-    --quantization experts_int8 \
-    2>&1 | tee log_server.txt
-```
-
-#### Int4量化模型部署：
-部署Int4-weight-only版本HunYuan-7B模型，采用GPTQ方式：
+沿用相同的模型根目录和密钥，按实际存放的模型选择**一条**命令替代上面的 BF16 启动命令：
 
 ```shell
-export MODEL_PATH=PATH_TO_INT4_MODEL
-```
-接着我们启动Int4服务，运行：
-```shell
-python3 -m vllm.entrypoints.openai.api_server \
-    --host 127.0.0.1 \
-    --port 8000 \
-    --allowed-origins '[]' \
-    --trust-remote-code \
-    --model "$MODEL_PATH" \
-    --tensor-parallel-size 1 \
-    --dtype bfloat16 \
-    --served-model-name hunyuan \
-    --quantization gptq_marlin \
-    2>&1 | tee log_server.txt
-```
-
-
-#### FP8量化模型部署：
-部署W8A8C8版本HunYuan-7B模型
-
-我们启动FP8服务，运行：
-```shell
-python3 -m vllm.entrypoints.openai.api_server \
-    --host 127.0.0.1 \
-    --port 8000 \
-    --allowed-origins '[]' \
-    --trust-remote-code \
-    --model "$MODEL_PATH" \
-    --tensor-parallel-size 1 \
-    --dtype bfloat16 \
-    --served-model-name hunyuan \
-    --kv-cache-dtype fp8 \
-    2>&1 | tee log_server.txt
+MODEL_PATH=Hunyuan-MT-7B-int8 bash inference/run_server_int8.sh  # experts_int8
+MODEL_PATH=Hunyuan-MT-7B-int4 bash inference/run_server_int4.sh  # gptq_marlin
+MODEL_PATH=Hunyuan-MT-7B-fp8  bash inference/run_server_fp8.sh   # FP8 KV 缓存
 ```
 
 ## 使用sglang推理
