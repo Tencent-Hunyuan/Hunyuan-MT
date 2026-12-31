@@ -32,7 +32,7 @@ def main():
     # 保存融合后的模型权重
     model.save_pretrained(args.output_path, safe_serialization=False)
 
-    # 拷贝 tokenizer，config 和模型文件
+    # 保留 save_pretrained 写入的 config.json，其中包含合并后权重的实际 dtype。
     shutil.copy(
         os.path.join(args.base_model_path, 'generation_config.json'), 
         os.path.join(args.output_path, 'generation_config.json')
@@ -44,10 +44,6 @@ def main():
     shutil.copy(
         os.path.join(args.base_model_path, 'tokenizer_config.json'), 
         os.path.join(args.output_path, 'tokenizer_config.json')
-    )
-    shutil.copy(
-        os.path.join(args.base_model_path, 'config.json'), 
-        os.path.join(args.output_path, 'config.json')
     )
     shutil.copy(
         os.path.join(args.base_model_path, 'modeling_hunyuan.py'), 
