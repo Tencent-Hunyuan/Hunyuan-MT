@@ -1,5 +1,6 @@
 """Exercise the launchers and clients without a GPU, model weights or network."""
 
+import io
 import json
 import os
 import runpy
@@ -8,7 +9,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 
@@ -116,9 +119,16 @@ printf '%s\n' "$@"
     def test_python_client(self):
         sdk = MagicMock()
         client = sdk.OpenAI.return_value.__enter__.return_value
-        client.chat.completions.create.return_value = []
+        client.chat.completions.create.return_value = [
+            SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="hello"))]),
+            SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None))]),
+            # A final usage report has no choices.
+            SimpleNamespace(choices=[], usage={"total_tokens": 3}),
+        ]
         with patch.dict(os.environ, self.env), patch.dict(sys.modules, {"openai": sdk, "httpx": MagicMock()}), \
                 patch.object(sys, "path", [str(INFERENCE), *sys.path]), patch.object(sys, "argv", ["client"]):
-            runpy.run_path(str(INFERENCE / "run_openapi.py"), run_name="__main__")
+            with redirect_stdout(io.StringIO()) as output:
+                runpy.run_path(str(INFERENCE / "run_openapi.py"), run_name="__main__")
+        self.assertEqual(output.getvalue(), "hello")
         self.assertEqual(sdk.OpenAI.call_args.kwargs["api_key"], self.key)
         self.assertEqual(client.chat.completions.create.call_args.kwargs["model"], "hunyuan")
