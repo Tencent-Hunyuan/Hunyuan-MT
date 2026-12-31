@@ -175,8 +175,8 @@ class SFTDataset(Dataset):
 
     def load_data(self, data_file):
         logging.info('Loading data: {}'.format(data_file))
-        with open(data_file, 'r', encoding='utf8') as f:
-            data_list = f.readlines()
+        with open(data_file, 'r', encoding='utf-8-sig') as f:
+            data_list = [line for line in f if line.strip()]
         logging.info("there are {} data in dataset".format(len(data_list)))
         return data_list
 
